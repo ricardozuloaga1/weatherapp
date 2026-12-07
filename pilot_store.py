@@ -13,6 +13,8 @@ class PilotStore:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             self.db = sqlite3.connect(path, check_same_thread=False)
             os.chmod(path, 0o600)
+            self.db.execute('PRAGMA journal_mode=WAL')
+            self.db.execute('PRAGMA busy_timeout=5000')
         else:
             self.db = sqlite3.connect(':memory:', check_same_thread=False)
         self.db.executescript('''

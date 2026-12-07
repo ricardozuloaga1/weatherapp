@@ -1,6 +1,10 @@
 from app import db
 from flask_login import UserMixin
-from datetime import datetime
+from datetime import datetime, timezone
+
+
+def _utcnow():
+    return datetime.now(timezone.utc)
 
 
 class User(UserMixin, db.Model):
@@ -9,7 +13,7 @@ class User(UserMixin, db.Model):
     email = db.Column(db.String(120), unique=True, nullable=False)
     # ensure password hash field has length of at least 256
     password_hash = db.Column(db.String(256))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=_utcnow)
     
     def __repr__(self):
         return f'<User {self.username}>'
@@ -23,7 +27,7 @@ class WeatherData(db.Model):
     description = db.Column(db.String(200))
     humidity = db.Column(db.Integer)
     wind_speed = db.Column(db.Float)
-    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+    timestamp = db.Column(db.DateTime, default=_utcnow)
     
     def __repr__(self):
         return f'<WeatherData {self.location} - {self.temperature}°>'
@@ -36,8 +40,8 @@ class UserProfile(db.Model):
     height = db.Column(db.Integer)  # Height in cm
     gender = db.Column(db.String(20))  # male, female, non-binary, prefer-not-to-say
     body_type = db.Column(db.String(20))  # slim, average, athletic, curvy
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=_utcnow)
+    updated_at = db.Column(db.DateTime, default=_utcnow, onupdate=_utcnow)
     
     # Relationship
     user = db.relationship('User', backref=db.backref('profile', uselist=False))
@@ -53,7 +57,7 @@ class Avatar(db.Model):
     name = db.Column(db.String(100), nullable=False)
     avatar_type = db.Column(db.String(50))  # e.g., 'sunny', 'rainy', 'cloudy'
     config_data = db.Column(db.Text)  # JSON string for avatar configuration
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=_utcnow)
     
     def __repr__(self):
         return f'<Avatar {self.name} - {self.avatar_type}>'

@@ -13,7 +13,8 @@ import requests
 from flask import Flask, abort, jsonify, render_template, request, send_file, session
 from PIL import Image, ImageOps, UnidentifiedImageError
 from avatar_pipeline import (MODES, POSE, RENDERER_VERSION, base_prompt, cache_key,
-                             edit_mask, edit_prompt, outfit_spec, preserve_head, valid_box)
+                             edit_mask, edit_prompt, outfit_spec, preserve_head,
+                             remove_studio_background, valid_box)
 from pilot_store import PilotStore
 from fashn import FashnJobs
 from weather_live import register_weather, CATALOG, outfit, signature
@@ -165,6 +166,7 @@ def create_app(renderer=generate, store_path=None, fashn_client=None, fashn_auto
                            profile=weather_profile(owner), catalog=CATALOG,
                            weather_matches=app.extensions['weather_matches'](owner),
                            weather_pending=app.extensions['weather_matches'](owner,True),
+                           credits_used=fashn.spent(owner), global_credits_used=fashn.spent(),
                            user_credit_limit=fashn.user_limit, global_credit_limit=fashn.global_limit,
                            outfits={k: {'items': [{'id': SCENARIOS[k][2]}]} for k in SCENARIOS})
 
@@ -245,6 +247,62 @@ def create_app(renderer=generate, store_path=None, fashn_client=None, fashn_auto
         if image is None:
             abort(404)
         return send_file(io.BytesIO(image), mimetype='image/png', download_name='weatheravatar.png')
+
+    cutout_cache = {}
+
+    @app.get('/api/fashn/images/<job_id>/cutout')
+    def fashn_image_cutout(job_id):
+        import hashlib
+        image = fashn.image(session['owner'], job_id)
+        if image is None:
+            abort(404)
+        key = (job_id, len(image), hashlib.sha256(image).hexdigest()[:16])
+        with lock:
+            cached = cutout_cache.get(key)
+        if cached is None:
+            cached = remove_studio_background(image)
+            with lock:
+                if len(cutout_cache) >= 64:
+                    cutout_cache.pop(next(iter(cutout_cache)), None)
+                cutout_cache[key] = cached
+        response = send_file(io.BytesIO(cached), mimetype='image/png', download_name='weatheravatar-cutout.png')
+        response.headers['Cache-Control'] = 'private, max-age=3600'
+        return response
+
+    @app.delete('/api/fashn/jobs/<job_id>')
+    def fashn_delete_job(job_id):
+        import json
+        owner = session['owner']
+        with lock, store.db:
+            row = store.db.execute(
+                'SELECT status, metadata FROM fashn_jobs WHERE owner=? AND id=? AND deleted=0',
+                (owner, job_id),
+            ).fetchone()
+            if not row:
+                abort(404)
+            status_val, raw_meta = row
+            meta = json.loads(raw_meta)
+            if fashn.approved(owner) == job_id:
+                return jsonify(error='Cannot delete your active approved avatar.'), 409
+            if status_val in {'submitting', 'polling', 'reviewing', 'checking'}:
+                return jsonify(error='Wait for this generation to finish before removing it.'), 409
+            if meta.get('kind') == 'outfit' and (not meta.get('preview') or meta.get('accepted')):
+                return jsonify(error='Only unaccepted previews or rejected candidates can be discarded.'), 409
+            if meta.get('kind') == 'base' and not meta.get('rejected') and status_val == 'done':
+                row_prof = store.db.execute(
+                    'SELECT 1 FROM avatar_profiles WHERE owner=? AND avatar=?',
+                    (owner, job_id),
+                ).fetchone()
+                if row_prof:
+                    return jsonify(error='Remove this profile from Photo & profiles instead.'), 409
+            store.db.execute(
+                "UPDATE fashn_jobs SET deleted=1, source=NULL, product=NULL, image=NULL, "
+                "status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END, "
+                "charge=CASE WHEN status='queued' THEN COALESCE(json_extract(metadata,'$.incurred_credits'),0) ELSE charge END "
+                "WHERE owner=? AND id=?",
+                (owner, job_id),
+            )
+        return jsonify(ok=True)
 
     @app.post('/api/pilot/photo')
     def upload():
@@ -459,9 +517,10 @@ def create_app(renderer=generate, store_path=None, fashn_client=None, fashn_auto
             fashn.delete(session['owner'])
             state.pop(session['owner'], None)
             store.delete(session['owner'])
-            with store.db: store.db.execute('DELETE FROM garments WHERE owner=?',(session['owner'],))
-            store.db.execute('DELETE FROM weather_profiles WHERE owner=?',(session['owner'],))
-            store.db.execute('DELETE FROM avatar_profiles WHERE owner=?',(session['owner'],))
+            with store.db:
+                store.db.execute('DELETE FROM garments WHERE owner=?', (session['owner'],))
+                store.db.execute('DELETE FROM weather_profiles WHERE owner=?', (session['owner'],))
+                store.db.execute('DELETE FROM avatar_profiles WHERE owner=?', (session['owner'],))
         return jsonify(ok=True)
 
     @app.get('/api/pilot/export')
