@@ -17,7 +17,7 @@ body[data-weather-scene]:not(.wardrobe-mode),.scene-preview{background-color:#29
 body[data-weather-scene]:not(.wardrobe-mode){background-attachment:fixed}
 body:not(.wardrobe-mode) .conditions,body:not(.wardrobe-mode) header,body:not(.wardrobe-mode) .page>h1,body:not(.wardrobe-mode) .page>.page-subtitle{color:#fff;text-shadow:0 1px 4px #07182b40}
 body:not(.wardrobe-mode) footer,body:not(.wardrobe-mode) .weather-generation .fine{color:#fff}
-body.wardrobe-mode{background:#f2f1ed}
-body.wardrobe-mode header{color:#172839;text-shadow:none}
+body.wardrobe-mode{background:#fff;color:#111}
+body.wardrobe-mode header{color:#111;text-shadow:none}
 /* Rain summary is a light card, unlike ordinary page subtitles. */
 body:not(.wardrobe-mode) #rain-page>.page-subtitle{color:#152d42;text-shadow:none}

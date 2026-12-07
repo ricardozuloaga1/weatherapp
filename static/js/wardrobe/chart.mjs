@@ -1,4 +1,4 @@
-/** Unit-aware 24-hour temperature and precipitation SVG chart. */
+/** Unit-aware 24-hour temperature and precipitation SVG chart for translucent atmospheric glass. */
 import { formatTimeLabel, toUnitTemp } from './formatters.mjs';
 
 export function renderTemperatureChart(target, rows, units = 'metric') {
@@ -19,17 +19,26 @@ export function renderTemperatureChart(target, rows, units = 'metric') {
   };
 
   const svg = node('svg', {
-    viewBox: '0 0 340 133',
+    viewBox: '0 0 340 132',
     role: 'img',
     'aria-label': 'Next 24 hours: temperature line and rain probability bars',
   });
 
+  const defs = node('defs', {});
+  const grad = node('linearGradient', { id: 'temp-area-grad', x1: '0', y1: '0', x2: '0', y2: '1' });
+  grad.append(
+    node('stop', { offset: '0%', 'stop-color': '#ffffff', 'stop-opacity': '0.24' }),
+    node('stop', { offset: '100%', 'stop-color': '#ffffff', 'stop-opacity': '0.0' })
+  );
+  defs.append(grad);
+  svg.append(defs);
+
   for (let i = 0; i < 4; i++) {
     const y = 14 + i * 27;
     svg.append(
-      node('path', { d: `M27 ${y}H310`, class: 'chart-grid' }),
-      node('text', { x: 0, y: y + 3 }, `${Math.round(hi - (i * (hi - lo)) / 3)}°`),
-      node('text', { x: 315, y: y + 3 }, `${Math.round(100 - (i * 100) / 3)}%`)
+      node('path', { d: `M26 ${y}H310`, class: 'chart-grid' }),
+      node('text', { x: 0, y: y + 3, class: 'chart-axis' }, `${Math.round(hi - (i * (hi - lo)) / 3)}°`),
+      node('text', { x: 315, y: y + 3, class: 'chart-axis chart-axis-right' }, `${Math.round(100 - (i * 100) / 3)}%`)
     );
   }
 
@@ -39,25 +48,25 @@ export function renderTemperatureChart(target, rows, units = 'metric') {
   ]);
 
   for (const [i, h] of valid.entries()) {
-    const height = Math.max(0, Math.min(100, h.precipitation_probability || 0)) * 0.5;
+    const prob = Math.max(0, Math.min(100, h.precipitation_probability || 0));
+    const height = prob * 0.44;
+    if (height < 1) continue;
     svg.append(
       node('rect', {
-        x: pts[i][0] - 3,
-        y: 101 - height,
-        width: 6,
+        x: pts[i][0] - 2.2,
+        y: 100 - height,
+        width: 4.4,
         height,
-        rx: 1,
-        fill: '#81bafa',
-        opacity: 0.75,
+        rx: 2,
+        class: 'chart-rain-bar',
       })
     );
   }
 
   svg.append(
     node('path', {
-      d: `M${pts[0][0]} 101 L${pts.map((p) => p.join(' ')).join(' L')} L${pts.at(-1)[0]} 101 Z`,
-      fill: '#5d9bdb',
-      opacity: 0.1,
+      d: `M${pts[0][0]} 100 L${pts.map((p) => p.join(' ')).join(' L')} L${pts.at(-1)[0]} 100 Z`,
+      fill: 'url(#temp-area-grad)',
     }),
     node('polyline', {
       points: pts.map((p) => p.join(',')).join(' '),
@@ -78,14 +87,12 @@ export function renderTemperatureChart(target, rows, units = 'metric') {
       node('circle', {
         cx: pts[i][0],
         cy: pts[i][1],
-        r: 2.5,
-        fill: 'white',
-        stroke: '#0874d6',
-        'stroke-width': 1.5,
+        r: 2.2,
+        class: 'chart-dot',
       }),
       node(
         'text',
-        { x: pts[i][0], y: 118, 'text-anchor': 'middle' },
+        { x: pts[i][0], y: 118, 'text-anchor': 'middle', class: 'chart-axis' },
         i === 0 ? 'Now' : formatTimeLabel(valid[i].time)
       )
     );

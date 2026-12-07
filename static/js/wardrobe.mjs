@@ -37,7 +37,7 @@ const ADVICE = {
   rain: 'Waterproof and comfortable.',
   warmrain: 'Lightweight. Rain ready.',
   cold: 'Warm layers today.',
-  coldrain: 'Warm, dry, ready.',
+  coldrain: 'Cold & wet.',
 };
 
 const WEATHER_NOTES = {
@@ -192,8 +192,8 @@ function dailyLook() {
 
 function updateHeaderVisibility() {
   const hasAvatar = Boolean(state?.avatar);
-  const onboarding = !hasAvatar || page === 'welcome';
-  document.body.classList.toggle('onboarding-mode', onboarding);
+  const hideNav = !hasAvatar || ['welcome', 'setup', 'photo-preview'].includes(page);
+  document.body.classList.toggle('onboarding-mode', hideNav);
   $('#try-photo').hidden = !hasAvatar || ['welcome', 'photo-preview', 'setup', 'settings', 'upload'].includes(page);
   $('#unit-toggle').textContent = units() === 'imperial' ? '°F' : '°C';
   $('#unit-toggle').title = units() === 'imperial' ? 'Switch to Celsius (°C)' : 'Switch to Fahrenheit (°F)';
@@ -402,6 +402,7 @@ function renderDaily() {
   if (shown) {
     $('#today-avatar').hidden = false;
     $('#today-avatar').src = imgURL(shown);
+    $('#today-avatar').onclick = () => openDetail(shown.id);
     $('#today-piece').hidden = false;
     $('#today-piece-image').src = `${imgURL(shown)}/detail/top`;
     $('#today-piece').onclick = () => openDetail(shown.id);
@@ -414,25 +415,26 @@ function renderDaily() {
   if (weather) {
     if (previewWeather) {
       reasonText = look
-        ? `Generated from your selected reference for ${state.catalog[previewWeather].label.toLowerCase()}.`
-        : 'Your selected outfit is not ready yet. The image shown is a saved fallback.';
+        ? `${state.catalog[previewWeather].label} · preview`
+        : 'Preview outfit not generated yet · showing saved fallback.';
     } else if (look && reference) {
-      reasonText = `Your saved choice for ${state.catalog[scenario].label.toLowerCase()}.`;
+      reasonText = state.catalog[scenario].label;
       if (weather.swing >= 8) {
-        reasonText += ' Wide temperature swing—bring a removable layer.';
+        reasonText += ' · wide swing, bring a layer';
       }
     } else if (!look && closest) {
       reasonText = scenario.startsWith('cold')
-        ? 'Add a warmer outer layer.'
-        : 'Adjust your layer for these conditions.';
+        ? 'Add a warmer outer layer'
+        : 'Adjust your layer for these conditions';
     } else {
-      reasonText = weather.wet ? 'A protective layer for wet weather.' : 'Comfortable layers for the hours ahead.';
+      reasonText = weather.wet ? 'Water-resistant layers' : 'Comfortable layers for the hours ahead';
     }
   }
   $('#outfit-reason').textContent = reasonText;
   $('#outfit-reason').title = weather?.reason || '';
 
-  $('#saved-badge').textContent = look ? '✓ Saved look' : closest ? 'Closest saved look' : 'Original avatar';
+  $('#saved-badge').hidden = Boolean(look);
+  $('#saved-badge').textContent = look ? '' : closest ? 'Closest look' : 'Original avatar';
   $('#open-look').hidden = !shown;
   $('#open-look').onclick = () => openDetail(shown.id);
 
@@ -488,13 +490,17 @@ function renderLibrary() {
       (filter === 'cold' && j.scenario === 'coldrain')
   );
   for (const j of visible) {
+    const isToday = j.id === dailyLook()?.id;
     const b = button('', () => openDetail(j.id), 'look-card');
+    const media = el('div', undefined, 'look-card-media');
+    media.append(photo(imgURL(j), TITLES[j.scenario] || 'Saved outfit'));
+    if (isToday) media.append(el('span', 'Today', 'look-card-tag'));
     b.append(
-      photo(imgURL(j), TITLES[j.scenario] || 'Saved outfit'),
+      media,
       el('strong', TITLES[j.scenario] || 'Saved look'),
-      el('small', j.id === dailyLook()?.id ? 'Recommended today' : '✓ Saved')
+      el('small', state.catalog[j.scenario]?.label || 'Saved')
     );
-    if (j.id === dailyLook()?.id) b.classList.add('recommended');
+    if (isToday) b.classList.add('recommended');
     $('#look-grid').append(b);
   }
   if (!$('#look-grid').children.length) {
@@ -989,28 +995,34 @@ function renderSetup() {
   if (!state) return;
   $('#setup-avatar').replaceChildren(
     photo('/api/fashn/images/' + state.avatar, 'Your approved avatar'),
-    el('span', 'Your approved avatar · clothes change, identity stays yours')
+    el('span', 'Active avatar')
   );
 
   $('#setup-weather-tabs').replaceChildren();
   for (const [key, c] of Object.entries(state.catalog)) {
-    const b = button((setupChoices[key]?.length ? '✓ ' : '') + c.label, () => {
+    const hasPick = Boolean(setupChoices[key]?.length);
+    const b = button(c.label, () => {
       setupWeather = key;
       setupStyle = 'All styles';
       renderSetup();
     });
     b.setAttribute('aria-pressed', String(key === setupWeather));
+    if (hasPick) b.classList.add('has-pick');
     $('#setup-weather-tabs').append(b);
   }
+  $('#setup-weather-tabs button[aria-pressed="true"]')?.scrollIntoView({
+    inline: 'nearest',
+    block: 'nearest',
+  });
 
   const filledCount = Object.values(setupChoices).filter((v) => v.length).length;
   const totalSelected = Object.values(setupChoices).reduce((n, v) => n + v.length, 0);
   $('#setup-weather-title').textContent = state.catalog[setupWeather].label;
-  $('#setup-count').textContent = `${filledCount} / 6 weather types · ${totalSelected} looks`;
+  $('#setup-count').textContent = `${filledCount}/6 bands · ${totalSelected} looks`;
   $('#setup-sticky-status').textContent =
     filledCount === 6
-      ? `All 6 weather types ready (${totalSelected} looks selected)`
-      : `Choose at least 1 look for ${6 - filledCount} more weather type${6 - filledCount === 1 ? '' : 's'}`;
+      ? `All 6 weather types ready · ${totalSelected} looks`
+      : `Select at least 1 look for ${6 - filledCount} more weather ${6 - filledCount === 1 ? 'band' : 'bands'}`;
   $('#setup-weather-note').textContent = WEATHER_NOTES[setupWeather];
 
   const weatherChoices = setupData.choices
@@ -1050,16 +1062,19 @@ function renderSetup() {
       'look-card'
     );
     b.setAttribute('aria-pressed', String(selected));
+    const media = el('div', undefined, 'look-card-media');
+    media.append(photo(c.image, c.name));
+    if (selected) media.append(el('span', '✓', 'look-card-check'));
     b.append(
-      photo(c.image, c.name),
-      el('strong', (selected ? '✓ ' : '') + c.name),
+      media,
+      el('strong', c.name),
       el('small', c.style || 'My looks')
     );
     if (c.coverage) b.append(el('small', c.coverage));
     const card = el('div', undefined, 'setup-option');
     card.append(b);
     if (c.source_url) {
-      const a = el('a', 'UNIQLO · photo source');
+      const a = el('a', 'UNIQLO source');
       a.href = c.source_url;
       a.target = '_blank';
       a.rel = 'noopener';
@@ -1219,6 +1234,7 @@ $('#wear-look').onclick = () =>
 
 $('#add-garment').onclick = $('#upload-another').onclick = () => navigate('upload');
 $('#upload-back').onclick = () => navigate(setupUploading ? 'setup' : 'wardrobe');
+$('#setup-back').onclick = () => navigate(state?.avatar ? 'wardrobe' : 'welcome');
 
 $('#save-garment').onclick = () =>
   act(async () => {
