@@ -96,7 +96,7 @@ def profile():
         return redirect(url_for('login'))
     
     user_id = session['user_id']
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     
     if not user:
         flash('User not found.', 'error')
@@ -177,7 +177,7 @@ def avatar_preview():
         return redirect(url_for('login'))
     
     user_id = session['user_id']
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     
     if not user:
         flash('User not found.', 'error')
