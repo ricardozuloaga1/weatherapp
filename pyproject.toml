@@ -18,3 +18,27 @@ dependencies = [
     "requests>=2.32.3",
     "pillow>=11.0.0",
 ]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = [
+    "app",
+    "avatar_pipeline",
+    "avatar_setup",
+    "benchmark_report",
+    "daily",
+    "fashn",
+    "fashn_transport",
+    "main",
+    "models",
+    "outfit_quality",
+    "pilot",
+    "pilot_store",
+    "routes",
+    "wardrobe_photos",
+    "weather_live",
+    "weather_radar",
+]
