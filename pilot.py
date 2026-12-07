@@ -13,7 +13,8 @@ import requests
 from flask import Flask, abort, jsonify, render_template, request, send_file, session
 from PIL import Image, ImageOps, UnidentifiedImageError
 from avatar_pipeline import (MODES, POSE, RENDERER_VERSION, base_prompt, cache_key,
-                             edit_mask, edit_prompt, outfit_spec, preserve_head, valid_box)
+                             edit_mask, edit_prompt, outfit_spec, preserve_head,
+                             remove_studio_background, valid_box)
 from pilot_store import PilotStore
 from fashn import FashnJobs
 from weather_live import register_weather, CATALOG, outfit, signature
@@ -246,6 +247,27 @@ def create_app(renderer=generate, store_path=None, fashn_client=None, fashn_auto
         if image is None:
             abort(404)
         return send_file(io.BytesIO(image), mimetype='image/png', download_name='weatheravatar.png')
+
+    cutout_cache = {}
+
+    @app.get('/api/fashn/images/<job_id>/cutout')
+    def fashn_image_cutout(job_id):
+        import hashlib
+        image = fashn.image(session['owner'], job_id)
+        if image is None:
+            abort(404)
+        key = (job_id, len(image), hashlib.sha256(image).hexdigest()[:16])
+        with lock:
+            cached = cutout_cache.get(key)
+        if cached is None:
+            cached = remove_studio_background(image)
+            with lock:
+                if len(cutout_cache) >= 64:
+                    cutout_cache.pop(next(iter(cutout_cache)), None)
+                cutout_cache[key] = cached
+        response = send_file(io.BytesIO(cached), mimetype='image/png', download_name='weatheravatar-cutout.png')
+        response.headers['Cache-Control'] = 'private, max-age=3600'
+        return response
 
     @app.delete('/api/fashn/jobs/<job_id>')
     def fashn_delete_job(job_id):

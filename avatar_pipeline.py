@@ -1,4 +1,5 @@
 """Versioned rendering inputs and deterministic protection for the local pilot."""
+from collections import deque
 import hashlib
 import io
 import json
@@ -190,3 +191,196 @@ def compose_clothes(reference, generated, regions, *, garment_matte=None):
     return png(result), {'dimensions_match': True, 'outside_clothing_unchanged': True,
                          'face_and_frame_fixed': True, 'boundary_blending': 'visual review required',
                          'clothing_fit': 'not a measurement or fit prediction'}
+
+
+def remove_studio_background(raw_bytes, max_size=(640, 860)):
+    """Extract the full-body avatar from a uniform studio backdrop as a transparent RGBA PNG.
+
+    Uses per-row border backdrop tracking, border-seeded flood-fill (preserving interior light
+    garments like white shirts/sneakers), enclosed leg-gap cleanup, largest-component filtering
+    (removing floating corner captions), and gentle alpha feathering.
+    """
+    with Image.open(io.BytesIO(raw_bytes)) as src:
+        im = src.convert('RGB')
+        im.thumbnail(max_size, Image.Resampling.LANCZOS)
+
+    w, h = im.size
+    px = list(im.get_flattened_data() if hasattr(im, 'get_flattened_data') else im.getdata())
+
+    # Estimate studio backdrop RGB per row from left and right border strips, smoothed vertically.
+    row_bg = []
+    strip = max(3, min(10, w // 30))
+    for y in range(h):
+        samples = []
+        base = y * w
+        for x in range(strip):
+            samples.append(px[base + x])
+            samples.append(px[base + w - 1 - x])
+        samples.sort(key=lambda c: c[0] + c[1] + c[2])
+        mid = samples[len(samples) // 2]
+        row_bg.append(mid)
+
+    smooth_bg = []
+    win = 6
+    for y in range(h):
+        y0 = max(0, y - win)
+        y1 = min(h, y + win + 1)
+        n = y1 - y0
+        smooth_bg.append((
+            sum(row_bg[i][0] for i in range(y0, y1)) // n,
+            sum(row_bg[i][1] for i in range(y0, y1)) // n,
+            sum(row_bg[i][2] for i in range(y0, y1)) // n,
+        ))
+
+    def is_studio(idx, y, tol=48, max_sat=24, min_lum=128):
+        r, g, b = px[idx]
+        hi = r if r >= g and r >= b else (g if g >= b else b)
+        lo = r if r <= g and r <= b else (g if g <= b else b)
+        if hi - lo > max_sat:
+            return False
+        if r + g + b < min_lum * 3:
+            return False
+        br, bg, bb = smooth_bg[y]
+        return abs(r - br) + abs(g - bg) + abs(b - bb) <= tol
+
+    bg_mask = bytearray(w * h)
+    q = deque()
+
+    def seed(x, y):
+        idx = y * w + x
+        if not bg_mask[idx] and is_studio(idx, y, tol=64, max_sat=28, min_lum=115):
+            bg_mask[idx] = 1
+            q.append((x, y))
+
+    for x in range(w):
+        seed(x, 0)
+        seed(x, h - 1)
+    for y in range(h):
+        seed(0, y)
+        seed(w - 1, y)
+
+    # Border-seeded flood fill tracks both smooth studio gradients and subtle shadows.
+    # Above the head (y < 15%): studio center can be brighter than vignetted corners.
+    # Torso/mid-body (15%..88%): stay strict so light-grey sweaters never bleed into backdrop.
+    # Floor band (y >= 88%): allow neutral shadow cleanup beneath the shoes.
+    head_band_y = int(h * 0.15)
+    floor_y = int(h * 0.88)
+    while q:
+        x, y = q.popleft()
+        pr, pg, pb = px[y * w + x]
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                nidx = ny * w + nx
+                if bg_mask[nidx]:
+                    continue
+                nr, ng, nb = px[nidx]
+                nlum = (nr + ng + nb) // 3
+                if ny >= floor_y:
+                    ok = is_studio(nidx, ny, tol=110, max_sat=18, min_lum=105)
+                    step = 38
+                elif ny < head_band_y:
+                    ok = is_studio(nidx, ny, tol=64, max_sat=18, min_lum=195)
+                    step = 30
+                else:
+                    # Bright studio center spotlight (>=234) or tightly matched smooth neutral backdrop
+                    br, bg, bb = smooth_bg[ny]
+                    n_sat = max(nr, ng, nb) - min(nr, ng, nb)
+                    ok = n_sat <= 16 and (
+                        (nlum >= 234 and abs(nr - br) + abs(ng - bg) + abs(nb - bb) <= 44)
+                        or (nlum >= 198 and abs(nr - br) + abs(ng - bg) + abs(nb - bb) <= 22)
+                    )
+                    step = 14
+                if ok and abs(nr - pr) + abs(ng - pg) + abs(nb - pb) <= step:
+                    bg_mask[nidx] = 1
+                    q.append((nx, ny))
+
+    # Remove narrow enclosed studio pockets between legs (never torso shirts/cuffs).
+    visited_pocket = bytearray(w * h)
+    for y in range(int(h * 0.54), int(h * 0.96)):
+        base = y * w
+        for x in range(int(w * 0.22), int(w * 0.78)):
+            idx = base + x
+            if bg_mask[idx] or visited_pocket[idx]:
+                continue
+            p_tol = 95 if y >= floor_y else 28
+            p_lum = 110 if y >= floor_y else 178
+            if not is_studio(idx, y, tol=p_tol, max_sat=14, min_lum=p_lum):
+                continue
+            comp = []
+            pq = deque([(x, y)])
+            visited_pocket[idx] = 1
+            min_x = max_x = x
+            while pq:
+                cx, cy = pq.popleft()
+                comp.append(cy * w + cx)
+                if cx < min_x:
+                    min_x = cx
+                if cx > max_x:
+                    max_x = cx
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        nidx = ny * w + nx
+                        ntol = 95 if ny >= floor_y else 28
+                        nlum = 110 if ny >= floor_y else 175
+                        if not bg_mask[nidx] and not visited_pocket[nidx] and is_studio(nidx, ny, tol=ntol, max_sat=15, min_lum=nlum):
+                            visited_pocket[nidx] = 1
+                            pq.append((nx, ny))
+            comp_w = max_x - min_x + 1
+            if comp_w <= int(w * 0.16) and len(comp) >= 18:
+                for cidx in comp:
+                    bg_mask[cidx] = 1
+
+    # Keep only the main subject component(s); drops floating corner caption text/watermarks.
+    fg_seen = bytearray(w * h)
+    components = []
+    for y in range(h):
+        base = y * w
+        for x in range(w):
+            idx = base + x
+            if bg_mask[idx] or fg_seen[idx]:
+                continue
+            comp = []
+            fq = deque([(x, y)])
+            fg_seen[idx] = 1
+            while fq:
+                cx, cy = fq.popleft()
+                comp.append(cy * w + cx)
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        nidx = ny * w + nx
+                        if not bg_mask[nidx] and not fg_seen[nidx]:
+                            fg_seen[nidx] = 1
+                            fq.append((nx, ny))
+            components.append(comp)
+
+    if components:
+        largest = max(len(c) for c in components)
+        keep_threshold = max(200, int(largest * 0.03))
+        for comp in components:
+            if len(comp) < keep_threshold:
+                for cidx in comp:
+                    bg_mask[cidx] = 1
+
+    # Build crisp anti-aliased alpha channel (slight 1px erosion eliminates bright studio fringe).
+    alpha_bytes = bytes(0 if b else 255 for b in bg_mask)
+    alpha = Image.frombytes('L', (w, h), alpha_bytes)
+    eroded = alpha.filter(ImageFilter.MinFilter(3))
+    feathered = eroded.filter(ImageFilter.GaussianBlur(0.85))
+    # Tighten soft fringe while preserving smooth anti-aliasing on silhouette edges.
+    feathered = feathered.point(lambda a: 0 if a < 28 else (255 if a > 225 else int((a - 28) * 255 / 197)))
+
+    rgba = im.convert('RGBA')
+    rgba.putalpha(feathered)
+    bbox = rgba.getbbox()
+    if bbox:
+        pad_x = max(8, int((bbox[2] - bbox[0]) * 0.06))
+        pad_top = max(8, int((bbox[3] - bbox[1]) * 0.03))
+        pad_bot = 4
+        crop_box = (
+            max(0, bbox[0] - pad_x),
+            max(0, bbox[1] - pad_top),
+            min(w, bbox[2] + pad_x),
+            min(h, bbox[3] + pad_bot),
+        )
+        rgba = rgba.crop(crop_box)
+    return png(rgba)

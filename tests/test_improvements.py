@@ -167,3 +167,25 @@ class ImprovementTests(unittest.TestCase):
         with patch.dict(os.environ, {'WEATHERAVATAR_DNS_MODE': 'encrypted'}):
             wc2 = WeatherClient()
             self.assertIn('https://api.open-meteo.com/', wc2.http.adapters)
+
+    def test_avatar_cutout_endpoint_removes_studio_background_and_scopes_owner(self):
+        from PIL import ImageDraw
+        from avatar_pipeline import remove_studio_background
+
+        studio = Image.new('RGB', (300, 400), (242, 242, 240))
+        ImageDraw.Draw(studio).rectangle((95, 50, 205, 360), fill=(44, 62, 86))
+        buf = io.BytesIO()
+        studio.save(buf, format='PNG')
+        cutout_bytes = remove_studio_background(buf.getvalue())
+        cutout = Image.open(io.BytesIO(cutout_bytes))
+        self.assertEqual(cutout.mode, 'RGBA')
+        self.assertEqual(cutout.getpixel((0, 0))[3], 0)
+        self.assertEqual(cutout.getpixel((cutout.width // 2, cutout.height // 2))[3], 255)
+
+        res = self.c.get(f'/api/fashn/images/{self.base}/cutout')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.mimetype, 'image/png')
+        other = self.app.test_client()
+        other.get('/pilot')
+        self.assertEqual(other.get(f'/api/fashn/images/{self.base}/cutout').status_code, 404)
+

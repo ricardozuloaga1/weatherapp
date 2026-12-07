@@ -84,6 +84,10 @@ body.onboarding-mode .bottom-nav {
   display: none;
 }
 
+body.welcome-mode .app-header {
+  display: none;
+}
+
 button,
 input,
 select {
@@ -572,43 +576,64 @@ body.wardrobe-mode .fine {
   font-weight: 600;
 }
 
-/* Full-width tall 3:4 editorial outfit showcase */
+/* Open-air avatar showcase standing directly against the live weather sky */
 .outfit-hero {
-  background: var(--paper);
-  color: var(--ink);
-  border-radius: 20px;
-  overflow: hidden;
+  background: transparent;
+  color: var(--sky-ink);
+  border-radius: 0;
+  overflow: visible;
   margin: 0 0 12px;
-  box-shadow: 0 14px 36px rgba(6, 14, 26, 0.28);
   scroll-margin-top: 16px;
 }
 
 .outfit-hero-media {
   position: relative;
-  background: var(--studio-ground);
-  aspect-ratio: 3 / 4;
-  max-height: 470px;
+  background: transparent;
+  height: 430px;
   width: 100%;
-  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 6px 12px 14px;
+  overflow: visible;
+}
+
+.outfit-hero-media::after {
+  content: '';
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 148px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(6, 14, 26, 0.44) 0%, rgba(6, 14, 26, 0) 72%);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .outfit-hero-media > img {
+  position: relative;
+  z-index: 1;
   display: block;
-  width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center top;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 16px 26px rgba(6, 14, 26, 0.34));
   cursor: pointer;
 }
 
 .hero-status-badge {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  background: rgba(17, 17, 17, 0.72);
+  top: 8px;
+  right: 4px;
+  z-index: 2;
+  background: rgba(14, 24, 40, 0.56);
   color: #ffffff;
-  border: 0;
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(16px);
   padding: 4px 10px;
   font-size: 11px;
 }
@@ -618,9 +643,13 @@ body.wardrobe-mode .fine {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
-  background: var(--paper);
-  border-top: 1px solid var(--hairline);
+  padding: 13px 16px;
+  background: var(--glass-bg);
+  color: var(--sky-ink);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  backdrop-filter: blur(28px) saturate(150%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
 }
 
 .outfit-hero-text {
@@ -628,19 +657,25 @@ body.wardrobe-mode .fine {
 }
 
 .outfit-hero h2 {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 500;
   line-height: 1.25;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   margin: 0 0 2px;
-  color: var(--ink);
+  color: var(--sky-ink);
+  text-transform: none;
 }
 
 .outfit-hero p {
   font-size: 12px;
   line-height: 1.4;
-  color: var(--ink-muted);
+  color: var(--sky-muted);
   margin: 0;
+}
+
+.outfit-hero .link-btn {
+  color: var(--sky-ink);
+  font-weight: 500;
 }
 
 /* Redundant torso thumbnail suppressed on Today hero — full details remain one tap away */
@@ -1932,7 +1967,7 @@ body.wardrobe-mode .bottom-nav button[aria-current='page'] {
   }
 
   .outfit-hero-media {
-    max-height: 480px;
+    height: 490px;
   }
 
   .metrics {

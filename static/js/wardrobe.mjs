@@ -194,6 +194,7 @@ function updateHeaderVisibility() {
   const hasAvatar = Boolean(state?.avatar);
   const hideNav = !hasAvatar || ['welcome', 'setup', 'photo-preview'].includes(page);
   document.body.classList.toggle('onboarding-mode', hideNav);
+  document.body.classList.toggle('welcome-mode', page === 'welcome');
   $('#try-photo').hidden = !hasAvatar || ['welcome', 'photo-preview', 'setup', 'settings', 'upload'].includes(page);
   $('#unit-toggle').textContent = units() === 'imperial' ? '°F' : '°C';
   $('#unit-toggle').title = units() === 'imperial' ? 'Switch to Celsius (°C)' : 'Switch to Fahrenheit (°F)';
@@ -400,9 +401,14 @@ function renderDaily() {
   $('#today-look').hidden = !base;
 
   if (shown) {
-    $('#today-avatar').hidden = false;
-    $('#today-avatar').src = imgURL(shown);
-    $('#today-avatar').onclick = () => openDetail(shown.id);
+    const avatarEl = $('#today-avatar');
+    avatarEl.hidden = false;
+    avatarEl.onerror = () => {
+      avatarEl.onerror = null;
+      avatarEl.src = imgURL(shown);
+    };
+    avatarEl.src = `${imgURL(shown)}/cutout`;
+    avatarEl.onclick = () => openDetail(shown.id);
     $('#today-piece').hidden = false;
     $('#today-piece-image').src = `${imgURL(shown)}/detail/top`;
     $('#today-piece').onclick = () => openDetail(shown.id);
